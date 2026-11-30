@@ -527,4 +527,29 @@ class FakeBackend implements HrBackend {
     if (!hr) throw const BackendFailure('HR access required.');
     return Map.of(hrSummary);
   }
+
+  @override
+  Future<void> renameCatalog(String table, String from, String to) async {
+    _check();
+    final names = table == 'departments' ? departmentNames : positionNames;
+    names
+      ..remove(from)
+      ..add(to);
+    for (final row in rows.values) {
+      final column = table == 'departments' ? 'department' : 'position';
+      if (row[column] == from) row[column] = to;
+    }
+  }
+
+  @override
+  Future<void> deleteCatalog(String table, String name) async {
+    _check();
+    (table == 'departments' ? departmentNames : positionNames).remove(name);
+  }
+
+  @override
+  Future<void> deleteEmployee(String id) async {
+    _check();
+    rows.remove(id);
+  }
 }

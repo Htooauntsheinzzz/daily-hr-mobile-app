@@ -224,7 +224,7 @@ class _LocationPageState extends State<LocationPage> {
     if (!mounted) return;
     if (result == null) {
       Navigator.pop(context);
-      toast(context, 'Checked in at Rangsit University.');
+      toast(context, 'Checked in.');
       return;
     }
     setState(() {
@@ -247,12 +247,12 @@ class _LocationPageState extends State<LocationPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Heading('Rangsit University', size: 24),
+              const Heading('Remainders', size: 24),
               const SizedBox(height: 20),
               Text(
                 online
-                    ? 'Check-in is only accepted on the Rangsit University '
-                          'campus. DailyHR reads your location once, when you '
+                    ? 'Check-in is only accepted on the Rangsit areas '
+                          'DailyHR reads your location once, when you '
                           'check in. Check-out works from anywhere.'
                     : 'Demo mode: no device location is collected.',
               ),
@@ -492,7 +492,30 @@ class _AttendanceReviewBodyState extends State<AttendanceReviewBody> {
           ],
         ],
       ),
-      const SizedBox(height: 38),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: forest,
+          minimumSize: const Size.fromHeight(48),
+        ),
+        icon: const Icon(Icons.calendar_month, size: 20),
+        label: Text('Choose a date · ${dateLabel(selected)}'),
+        onPressed: () async {
+          final today = dayOnly(widget.store.clock());
+          final picked = await showDatePicker(
+            context: context,
+            helpText: 'Attendance date',
+            firstDate: today.subtract(HrStore.attendanceHistory),
+            lastDate: today,
+            initialDate: selected,
+          );
+          if (picked != null && mounted) {
+            setState(() => selected = dayOnly(picked));
+            widget.store.refreshAttendance();
+          }
+        },
+      ),
+      const SizedBox(height: 28),
       const SectionHeading('Attendance by employee', 'team'),
       const SizedBox(height: 22),
       for (final e in widget.store.employees) ...[

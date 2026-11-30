@@ -164,6 +164,60 @@ void main() {
     expect(store.positions, contains('Sales Lead'));
   });
 
+  test('HR renames and deletes departments and positions', () async {
+    store = await signedIn('arun@dailyhr.example');
+    expect(
+      await store.renameCatalog(
+        department: true,
+        from: 'Finance',
+        to: 'Finance & Accounts',
+      ),
+      isNull,
+    );
+    expect(store.employee('DH-007').department, 'Finance & Accounts');
+    expect(backend.rows['DH-007']!['department'], 'Finance & Accounts');
+    expect(
+      await store.renameCatalog(
+        department: true,
+        from: 'Finance & Accounts',
+        to: 'product design',
+      ),
+      contains('already used'),
+    );
+    expect(
+      await store.deleteCatalog(department: true, name: 'Finance & Accounts'),
+      contains('still use'),
+    );
+    await store.addPosition('Intern');
+    expect(
+      await store.deleteCatalog(department: false, name: 'Intern'),
+      isNull,
+    );
+    expect(store.positions, isNot(contains('Intern')));
+    expect(backend.positionNames, isNot(contains('Intern')));
+  });
+
+  test('HR deletes only employees with no login or history', () async {
+    store = await signedIn('arun@dailyhr.example');
+    // Maya has a login.
+    expect(store.canDeleteEmployee(store.employee('DH-001')), isFalse);
+    expect(
+      await store.deleteEmployee(store.employee('DH-001')),
+      contains('Deactivate'),
+    );
+    // Lee was added but never used.
+    final lee = store.employee('DH-007');
+    expect(store.canDeleteEmployee(lee), isTrue);
+    expect(await store.deleteEmployee(lee), isNull);
+    expect(store.employees.any((e) => e.id == 'DH-007'), isFalse);
+    expect(backend.rows.containsKey('DH-007'), isFalse);
+    // Deactivate and reactivate.
+    final maya = store.employee('DH-001');
+    expect(await store.setEmployeeActive(maya, false), isNull);
+    expect(await store.setEmployeeActive(maya, true), isNull);
+    expect(backend.rows['DH-001']!['active'], isTrue);
+  });
+
   test('HR creates a login for an employee without one', () async {
     store = await signedIn('arun@dailyhr.example');
     final lee = store.employee('DH-007');

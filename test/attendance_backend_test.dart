@@ -199,7 +199,7 @@ void main() {
     final store = await signedIn('maya');
     location.failWith = const LocationFailure(LocationProblem.serviceOff);
     await tester.pumpWidget(MaterialApp(home: LocationPage(store: store)));
-    expect(find.text('Rangsit University'), findsOneWidget);
+    expect(find.text('Remainders'), findsOneWidget);
     await tester.tap(find.text('Use my location and check in'));
     await tester.pumpAndSettle();
     expect(find.text('Location unavailable'), findsWidgets);

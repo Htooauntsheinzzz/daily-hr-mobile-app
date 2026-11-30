@@ -428,7 +428,12 @@ class _WorkspaceState extends State<Workspace> {
             quick(
               'Payroll',
               'file',
-              () => openPage(context, PayrollPage(store: s)),
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: PayrollPage.route),
+                  builder: (_) => PayrollPage(store: s),
+                ),
+              ),
             ),
           ]
         : [
@@ -438,7 +443,12 @@ class _WorkspaceState extends State<Workspace> {
             quick(
               'My payslips',
               'file',
-              () => openPage(context, PayrollPage(store: s)),
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: PayrollPage.route),
+                  builder: (_) => PayrollPage(store: s),
+                ),
+              ),
             ),
           ];
     return ScreenBody(
@@ -454,7 +464,8 @@ class _WorkspaceState extends State<Workspace> {
                 child: Heading('DailyHR', size: 24),
               ),
             ),
-            if (s.isHr)
+            if (s.isHr) ...[
+              bell(s.pendingForHr.length),
               PopupMenuButton<String>(
                 tooltip: 'Account menu',
                 icon: const AssetIcon('menu'),
@@ -463,25 +474,9 @@ class _WorkspaceState extends State<Workspace> {
                   PopupMenuItem(value: 'profile', child: Text('Profile')),
                   PopupMenuItem(value: 'out', child: Text('Sign out')),
                 ],
-              )
-            else
-              FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  backgroundColor: mist,
-                  foregroundColor: forest,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 44),
-                ),
-                onPressed: () => select(3),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AssetIcon('person'),
-                    SizedBox(width: 6),
-                    Text('Profile'),
-                  ],
-                ),
               ),
+            ] else
+              bell(s.notices.where((n) => n.employeeId == s.session).length),
           ],
         ),
         const SizedBox(height: 15),
@@ -606,16 +601,26 @@ class _WorkspaceState extends State<Workspace> {
               ],
             ),
           ),
-        if (!s.isHr)
-          ActionButton(
-            'Notifications',
-            () => openPage(context, NotificationsPage(store: s)),
-            secondary: true,
-          ),
         if (s.persistenceError != null) Text(s.persistenceError!),
       ],
     );
   }
+
+  /// Notification bell with a count badge.
+  Widget bell(int count) => Badge(
+    isLabelVisible: count > 0,
+    label: Text('$count'),
+    child: IconButton.filledTonal(
+      tooltip: 'Notifications',
+      style: IconButton.styleFrom(
+        backgroundColor: mist,
+        foregroundColor: forest,
+        minimumSize: const Size(44, 44),
+      ),
+      icon: const Icon(Icons.notifications_outlined),
+      onPressed: () => openPage(context, NotificationsPage(store: s)),
+    ),
+  );
 
   Widget stat(String value, String label) => Expanded(
     child: Column(
@@ -641,6 +646,24 @@ class NotificationsPage extends StatelessWidget {
     title: 'Notifications',
     back: 'Home',
     builder: (context) {
+      if (store.isHr) {
+        final pending = store.pendingForHr;
+        return [
+          const Text('Requests waiting for your decision'),
+          const SizedBox(height: 36),
+          if (pending.isEmpty) const Heading('You’re all caught up.', size: 18),
+          for (final r in pending)
+            EntryTile(
+              '${r.kind} request · ${store.employee(r.employeeId).name}',
+              r.kind == 'Leave'
+                  ? '${r.type} · ${dayMonthLabel(r.start)}'
+                  : '${hoursLabel(r.hours)} · ${dayMonthLabel(r.start)}',
+              icon: r.kind == 'Leave' ? 'calendar' : 'clock',
+              onTap: () =>
+                  openPage(context, RequestDetail(store: store, request: r)),
+            ),
+        ];
+      }
       final notices = store.notices
           .where((n) => n.employeeId == store.session)
           .toList()

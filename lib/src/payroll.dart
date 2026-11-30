@@ -6,6 +6,9 @@ import 'requests.dart';
 
 class PayrollPage extends StatefulWidget {
   const PayrollPage({super.key, required this.store});
+
+  /// Route name, so publishing can return straight to Monthly payroll.
+  static const route = 'monthly-payroll';
   final HrStore store;
   @override
   State<PayrollPage> createState() => _PayrollPageState();
@@ -423,7 +426,23 @@ class PayslipPage extends StatelessWidget {
                 action: 'Publish',
               )) {
                 final error = await store.publishPayslip(p);
-                if (error != null && context.mounted) toast(context, error);
+                if (!context.mounted) return;
+                if (error != null) {
+                  toast(context, error);
+                  return;
+                }
+                // Back to Monthly payroll, which now shows "Published".
+                final messenger = ScaffoldMessenger.of(context);
+                Navigator.of(context).popUntil(
+                  (r) => r.settings.name == PayrollPage.route || r.isFirst,
+                );
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Payslip published for ${store.employee(p.employeeId).name}.',
+                    ),
+                  ),
+                );
               }
             }),
             ActionButton(

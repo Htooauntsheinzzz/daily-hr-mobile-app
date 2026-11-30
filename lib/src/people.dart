@@ -130,6 +130,33 @@ class EmployeeDetail extends StatelessWidget {
             'Edit employee',
             () => openPage(context, EmployeeForm(store: store, employee: e)),
           ),
+        if (!e.active)
+          ActionButton('Reactivate profile', () async {
+            final error = await store.setEmployeeActive(e, true);
+            if (context.mounted) {
+              toast(context, error ?? '${e.name} is active again.');
+            }
+          }),
+        if (store.canDeleteEmployee(e))
+          ActionButton('Delete employee', () async {
+            if (!await confirm(
+              context,
+              'Delete ${e.name}?',
+              'This removes the record completely. Only possible because '
+                  'there is no login, attendance, request or payslip yet.',
+              action: 'Delete',
+            )) {
+              return;
+            }
+            final error = await store.deleteEmployee(e);
+            if (!context.mounted) return;
+            if (error != null) {
+              toast(context, error);
+            } else {
+              Navigator.pop(context);
+              toast(context, 'Deleted ${e.name}.');
+            }
+          }, secondary: true),
         if (e.active && e.id != store.ownEmployeeId)
           ActionButton('Deactivate profile', () async {
             if (await openPage<bool>(
@@ -560,6 +587,65 @@ class CatalogPage extends StatelessWidget {
     if (context.mounted) toast(context, error ?? 'Added ${value.trim()}.');
   }
 
+  /// Rename or delete a department or position.
+  Future<void> edit(BuildContext context, String kind, String name) async {
+    final department = kind == 'department';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: Text('Rename $kind'),
+              onTap: () => Navigator.pop(context, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: Text('Delete $kind'),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !context.mounted) return;
+    String? error;
+    if (action == 'rename') {
+      final value = await showDialog<String>(
+        context: context,
+        builder: (context) => _NameDialog(kind: kind, initial: name),
+      );
+      if (value == null) return;
+      error = await store.renameCatalog(
+        department: department,
+        from: name,
+        to: value,
+      );
+      if (context.mounted) {
+        toast(context, error ?? 'Renamed to ${value.trim()}.');
+      }
+    } else {
+      if (!await confirm(
+        context,
+        'Delete $name?',
+        'Only possible when no employee uses this $kind.',
+        action: 'Delete',
+      )) {
+        return;
+      }
+      error = await store.deleteCatalog(department: department, name: name);
+      if (context.mounted) toast(context, error ?? 'Deleted $name.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => HrPage(
     store: store,
@@ -568,12 +654,22 @@ class CatalogPage extends StatelessWidget {
     builder: (context) => [
       const Heading('Departments', size: 20),
       const SizedBox(height: 14),
-      for (final d in store.departments) EntryTile(d, ''),
+      for (final d in store.departments)
+        EntryTile(
+          d,
+          '${store.employees.where((e) => e.department == d).length} employees · tap to edit',
+          onTap: () => edit(context, 'department', d),
+        ),
       ActionButton('+ Add department', () => add(context, 'department')),
       const SizedBox(height: 28),
       const Heading('Positions', size: 20),
       const SizedBox(height: 14),
-      for (final p in store.positions) EntryTile(p, ''),
+      for (final p in store.positions)
+        EntryTile(
+          p,
+          '${store.employees.where((e) => e.position == p).length} employees · tap to edit',
+          onTap: () => edit(context, 'position', p),
+        ),
       ActionButton('+ Add position', () => add(context, 'position')),
     ],
   );
@@ -582,14 +678,14 @@ class CatalogPage extends StatelessWidget {
 /// Asks for a department or position name. Owns its text controller so the
 /// controller outlives the dialog's closing animation.
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.kind});
-  final String kind;
+  const _NameDialog({required this.kind, this.initial = ''});
+  final String kind, initial;
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  final name = TextEditingController();
+  late final name = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {
@@ -601,7 +697,7 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     final kind = widget.kind;
     return AlertDialog(
-      title: Text('Add $kind'),
+      title: Text(widget.initial.isEmpty ? 'Add $kind' : 'Rename $kind'),
       content: TextField(
         controller: name,
         autofocus: true,
@@ -617,7 +713,7 @@ class _NameDialogState extends State<_NameDialog> {
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, name.text),
-          child: const Text('Add'),
+          child: Text(widget.initial.isEmpty ? 'Add' : 'Save'),
         ),
       ],
     );

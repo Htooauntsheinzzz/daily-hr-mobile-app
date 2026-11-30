@@ -922,7 +922,7 @@ class HrStore extends ChangeNotifier {
   }
 
   /// How far back attendance history is loaded from Supabase.
-  static const attendanceHistory = Duration(days: 120);
+  static const attendanceHistory = Duration(days: 366);
 
   /// Replaces local attendance with Supabase's: attendance lives there now.
   Future<void> _syncShifts(HrBackend remote) async {
@@ -1173,6 +1173,88 @@ class HrStore extends ChangeNotifier {
     return _save(
       (remote) => remote.addPosition(value),
       () => positions = [...positions, value]..sort(),
+    );
+  }
+
+  /// HR renames a department ([department] true) or position. Employees
+  /// that use it follow the new name.
+  Future<String?> renameCatalog({
+    required bool department,
+    required String from,
+    required String to,
+  }) {
+    requireHr();
+    final value = to.trim();
+    final list = department ? departments : positions;
+    if (value.isEmpty) return Future.value('Enter a name.');
+    if (value == from) return Future.value(null);
+    if (list.any((n) => n != from && n.toLowerCase() == value.toLowerCase())) {
+      return Future.value('That name is already used.');
+    }
+    return _save(
+      (remote) => remote.renameCatalog(
+        department ? 'departments' : 'positions',
+        from,
+        value,
+      ),
+      () {
+        final renamed = [for (final n in list) n == from ? value : n]..sort();
+        if (department) {
+          departments = renamed;
+        } else {
+          positions = renamed;
+        }
+        for (final e in employees) {
+          if (department && e.department == from) e.department = value;
+          if (!department && e.position == from) e.position = value;
+        }
+      },
+    );
+  }
+
+  /// HR deletes a department or position that no employee uses.
+  Future<String?> deleteCatalog({
+    required bool department,
+    required String name,
+  }) {
+    requireHr();
+    if (employees.any(
+      (e) => department ? e.department == name : e.position == name,
+    )) {
+      return Future.value('Employees still use “$name”. Move them first.');
+    }
+    return _save(
+      (remote) =>
+          remote.deleteCatalog(department ? 'departments' : 'positions', name),
+      () {
+        if (department) {
+          departments = departments.where((n) => n != name).toList();
+        } else {
+          positions = positions.where((n) => n != name).toList();
+        }
+      },
+    );
+  }
+
+  /// Whether HR may delete this employee record: not their own, no login and
+  /// no attendance, requests or payslips. Otherwise deactivate instead.
+  bool canDeleteEmployee(Employee e) =>
+      e.id != ownEmployeeId &&
+      !e.hasLogin &&
+      !shifts.any((s) => s.employeeId == e.id) &&
+      !requests.any((r) => r.employeeId == e.id) &&
+      !payslips.any((p) => p.employeeId == e.id);
+
+  Future<String?> deleteEmployee(Employee e) {
+    requireHr();
+    if (!canDeleteEmployee(e)) {
+      return Future.value(
+        'This employee has a login or history. Deactivate them instead.',
+      );
+    }
+    return _save(
+      (remote) => remote.deleteEmployee(e.id),
+      () => employees.removeWhere((x) => x.id == e.id),
     );
   }
 
@@ -1461,6 +1543,13 @@ class HrStore extends ChangeNotifier {
       latestOvertimeStatus: latest('Overtime'),
     );
   }
+
+  /// Pending leave and overtime HR can decide (not HR's own), newest first.
+  List<WorkRequest> get pendingForHr => requests
+      .where((r) => r.status == 'Pending' && !isOwnRequest(r))
+      .toList()
+      .reversed
+      .toList();
 
   /// HR administrators can't approve or reject their own requests.
   bool isOwnRequest(WorkRequest r) =>

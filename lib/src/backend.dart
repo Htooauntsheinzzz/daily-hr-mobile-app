@@ -29,6 +29,16 @@ abstract class HrBackend {
   Future<void> addDepartment(String name);
   Future<void> addPosition(String name);
 
+  /// Renames a department or position (`table` is 'departments' or
+  /// 'positions'); employees that use it follow the new name.
+  Future<void> renameCatalog(String table, String from, String to);
+
+  /// Deletes an unused department or position.
+  Future<void> deleteCatalog(String table, String name);
+
+  /// Deletes an employee record with no login and no history.
+  Future<void> deleteEmployee(String id);
+
   /// Creates a Supabase Auth login for an employee (HR only).
   Future<void> createLogin(String employeeId, String password);
 
@@ -120,16 +130,13 @@ class SupabaseHrBackend implements HrBackend {
   Future<T> _run<T>(
     Future<T> Function() call, {
     String duplicate = 'An employee already uses this work email.',
+    String inUse = 'Choose a department and position from the list.',
   }) async {
     try {
       return await call();
     } on PostgrestException catch (e) {
       if (e.code == '23505') throw BackendFailure(duplicate);
-      if (e.code == '23503') {
-        throw const BackendFailure(
-          'Choose a department and position from the list.',
-        );
-      }
+      if (e.code == '23503') throw BackendFailure(inUse);
       if (e.code == '42501') {
         throw const BackendFailure(
           'You don’t have permission to make this change.',
@@ -208,6 +215,49 @@ class SupabaseHrBackend implements HrBackend {
     () => client.from('positions').insert({'name': name}),
     duplicate: 'This position already exists.',
   );
+
+  @override
+  Future<void> renameCatalog(String table, String from, String to) =>
+      _run(() async {
+        final rows = await client
+            .from(table)
+            .update({'name': to})
+            .eq('name', from)
+            .select('name');
+        if (rows.isEmpty) {
+          throw const BackendFailure(
+            'You don’t have permission to make this change.',
+          );
+        }
+      }, duplicate: 'That name is already used.');
+
+  @override
+  Future<void> deleteCatalog(String table, String name) => _run(() async {
+    final rows = await client
+        .from(table)
+        .delete()
+        .eq('name', name)
+        .select('name');
+    if (rows.isEmpty) {
+      throw const BackendFailure(
+        'You don’t have permission to make this change.',
+      );
+    }
+  }, inUse: 'Employees still use “$name”. Move them first.');
+
+  @override
+  Future<void> deleteEmployee(String id) => _run(() async {
+    final rows = await client
+        .from('employees')
+        .delete()
+        .eq('id', id)
+        .select('id');
+    if (rows.isEmpty) {
+      throw const BackendFailure(
+        'You don’t have permission to make this change.',
+      );
+    }
+  }, inUse: 'This employee has history. Deactivate them instead.');
 
   @override
   Future<List<Map<String, dynamic>>> shifts(DateTime since) => _run(() async {
